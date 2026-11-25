@@ -1438,6 +1438,7 @@ function connect() {
   // précédente ne vaut plus rien.
   stoveSeenMs = 0;
   linkUpSince = 0;
+  liveLeaseSentMs = 0;
   linkRefused = false;
   clearTimeout(refusedRetry);
   // Idem pour ce que ce poêle a dit de ses modes : on attend qu'il le redise.
@@ -1468,6 +1469,11 @@ function connect() {
     updateLinkUi();   // orange — courtier OK, en attente du poêle
     client.subscribe(prefix + '/status/#');
     client.subscribe(prefix + '/schedule');
+    // Mode live dès la connexion, sans attendre le premier heartbeat (jusqu'à
+    // 10 s) : le poêle renvoie status/full dans la seconde. S'il n'écoutait pas
+    // encore, la demande est perdue (commande non retenue) et markStoveSeen() la
+    // renvoie au premier signe de vie. Voir MODE LIVE plus bas.
+    sendLiveLease();
     // NOTE : ni l'état activé/désactivé ni la courbe ne sont re-publiés ici. Le
     // firmware persiste la courbe et _scheduleEnabled en NVS (survit aux
     // redémarrages) et c'est la seule source de vérité, partagée entre tous les
@@ -1587,6 +1593,7 @@ function stoveLive() {
 }
 
 function markStoveSeen() {
+  const wasLive = stoveLive();
   stoveSeenMs = Date.now();
   clearTimeout(resumeProbe);
   resumeProbe = null;
@@ -1594,6 +1601,46 @@ function markStoveSeen() {
     updateLinkUi();
     syncFeedWithSilence();            // une commande manquée est renvoyée dès le retour
   }
+  // Poêle (re)venu en ligne : il a pu redémarrer et perdre le bail, on le renvoie
+  // tout de suite. Sinon chaque heartbeat (10 s) sert d'horloge de renouvellement.
+  renewLiveLease(!wasLive);
+}
+
+// ============================================================
+// MODE LIVE TANT QUE L'APP EST REGARDÉE
+// ============================================================
+// Hors mode live, le poêle n'envoie status/full que toutes les 30 s (quota EMQX /
+// Supabase) : à l'ouverture de l'app, les valeurs pouvaient mettre jusqu'à 30 s à
+// arriver, et la température paraissait figée ensuite. Tant que l'app est à
+// l'écran, on lui demande donc status/full chaque seconde via cmd/live, sous
+// forme de BAIL court renouvelé : « 2 » = 2 minutes, renvoyé toutes les minutes.
+// - Envoyé dès la connexion au courtier et dès le retour à l'écran, sans attendre
+//   la preuve de vie : les valeurs arrivent en ~1 s au lieu d'attendre le premier
+//   heartbeat. Une demande perdue est renvoyée par markStoveSeen().
+// - Jamais de « 0 » à la fermeture : un téléphone suspend la page sans prévenir
+//   (le message ne partirait pas), et un « 0 » couperait le live d'un AUTRE
+//   téléphone qui regarde le même poêle. On arrête simplement de renouveler :
+//   le poêle repasse seul à 30 s au plus 2 min après.
+// - Jamais « 1 » : pour le firmware, « 1 » veut dire 30 minutes, pas 1.
+// Firmware sans cmd/live (avant le 27 oct. 2026) : commande ignorée, et ces
+// versions envoient déjà status/full chaque seconde.
+const LIVE_LEASE_MIN   = 2;      // durée demandée à chaque envoi (minutes)
+const LIVE_RENEW_MS    = 60000;  // renouvellement, bien avant l'expiration
+let   liveLeaseSentMs  = 0;      // dernier cmd/live envoyé (0 = aucun sur ce client)
+
+// Envoi direct, sans attendre la preuve de vie du poêle (connexion, retour à l'écran).
+function sendLiveLease() {
+  if (document.visibilityState !== 'visible') return;
+  if (!client || !client.connected) return;
+  client.publish(prefix + '/cmd/live', String(LIVE_LEASE_MIN), { qos:1 });
+  liveLeaseSentMs = Date.now();
+}
+
+// Renouvellement au rythme des heartbeats, seulement quand le poêle écoute.
+function renewLiveLease(force) {
+  if (!stoveLive()) return;   // commande non retenue : perdue si le poêle n'écoute pas
+  if (!force && Date.now() - liveLeaseSentMs < LIVE_RENEW_MS) return;
+  sendLiveLease();
 }
 
 function updateLinkUi() {
@@ -1715,6 +1762,10 @@ function initLinkGuard() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     updateLinkUi();
+    // Retour à l'écran : relancer le live tout de suite (le bail a pu expirer
+    // pendant que l'app était cachée). Si la socket était morte, la demande est
+    // perdue ; la reconnexion ci-dessous ou le premier heartbeat la renverront.
+    sendLiveLease();
     if (!client || stoveLive()) return;
     clearTimeout(resumeProbe);
     resumeProbe = setTimeout(() => {
