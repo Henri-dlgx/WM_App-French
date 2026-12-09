@@ -462,7 +462,7 @@
 
   <!-- ── Chargement manuel en cours (status/full feed_manual, applyFeedMode()) ──
        Classe .active = bandeau affiché. -->
-  <div class="mode-banner feed" id="feed-badge">🪵 Chargement manuel</div>
+  <div class="mode-banner feed" id="feed-badge">🪵 Mode semi-automatique</div>
 
   <!-- ── Fault banner ── -->
   <div id="fault-banner" data-needs-stove>
@@ -580,7 +580,7 @@
     <!-- Modes en cours : silencieux (status/silence, renderSilence()) et
          programmation (sched_enabled). Classe .active = pastille affichée. -->
     <div class="mode-chips">
-      <span class="mode-chip silence" id="silence-badge">🌙 Mode silencieux</span>
+      <span class="mode-chip silence" id="silence-badge">🌙 Ne pas déranger</span>
       <span class="mode-chip sched" id="sched-badge">📅 Programmation</span>
     </div>
     <!-- Secondaire : internes du poêle (discrets) -->
@@ -649,7 +649,7 @@
           <span style="font-size:.85rem;font-weight:600;color:#5a3015">Rapport quotidien des bûches</span>
           <label class="tgl"><input type="checkbox" id="tog-daily-report" onchange="setDailyReportEnabled(this.checked)"><span class="tgl-sl"></span></label>
         </div>
-        <div style="font-size:.78rem;color:#888;margin-bottom:10px">Recevez chaque jour dans l'application ntfy, à l'heure choisie, le nombre de bûches restantes et le temps de chauffe estimé — envoyé uniquement lorsque le poêle est en marche (automatique), et pas en chargement manuel.</div>
+        <div style="font-size:.78rem;color:#888;margin-bottom:10px">Recevez chaque jour dans l'application ntfy, à l'heure choisie, le nombre de bûches restantes et le temps de chauffe estimé — envoyé uniquement lorsque le poêle est en marche (automatique), et pas en mode semi-automatique.</div>
         <div style="display:flex;align-items:center;gap:10px">
           <span style="font-size:.82rem;font-weight:600;color:#5a3015">Heure d'envoi</span>
           <input type="time" id="daily-report-time" value="20:00" onchange="setDailyReportTime(this.value)"
@@ -684,18 +684,18 @@
         <div id="feed-mode-row">
           <div class="divider" style="margin:16px 0 12px"></div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px">
-            <span style="font-size:.85rem;font-weight:600;color:#5a3015">Chargement manuel des bûches</span>
+            <span style="font-size:.85rem;font-weight:600;color:#5a3015">Mode semi-automatique</span>
             <label class="tgl"><input type="checkbox" id="feed-mode-toggle" onchange="setFeedMode(this.checked)"><span class="tgl-sl"></span></label>
           </div>
-          <div style="font-size:.78rem;color:#888">Le poêle régule la température comme d'habitude, mais c'est vous qui rechargez : quand une bûche est nécessaire, il sonne et vous prévient au lieu de la charger lui-même.</div>
+          <div style="font-size:.78rem;color:#888">Insertion manuelle des bûches, ventilation automatique. Le poêle régule la température comme d'habitude, mais c'est vous qui rechargez : quand une bûche est nécessaire, il sonne et vous prévient au lieu de la charger lui-même.</div>
           <div id="feed-mode-note" style="font-size:.78rem;font-weight:600;color:#b9770e;margin-top:6px;min-height:1.1em"></div>
         </div>
-        <div id="feed-suspended-note" style="display:none;font-size:.78rem;font-weight:600;color:#b9770e;margin-top:16px">🪵 Chargement manuel suspendu pendant le mode silencieux — il reprendra à la fin.</div>
+        <div id="feed-suspended-note" style="display:none;font-size:.78rem;font-weight:600;color:#b9770e;margin-top:16px">🪵 Mode semi-automatique suspendu pendant « Ne pas déranger » — il reprendra à la fin.</div>
 
         <!-- ── Mode silencieux ── -->
         <div class="divider" style="margin:16px 0 12px"></div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px">
-          <span style="font-size:.85rem;font-weight:600;color:#5a3015">Mode silencieux</span>
+          <span style="font-size:.85rem;font-weight:600;color:#5a3015">Ne pas déranger</span>
           <label class="tgl"><input type="checkbox" id="silence-toggle" onchange="setSilenceMode(this.checked)"><span class="tgl-sl"></span></label>
         </div>
         <div style="font-size:.78rem;color:#888">Pour la nuit : coupe le chargement des bûches et limite les ventilateurs à 35 % jusqu'à ce que le feu s'éteigne ; le poêle passe en refroidissement quand il descend sous 80 % de la consigne. Ne s'active que lorsque le poêle est en marche.</div>
@@ -2300,8 +2300,8 @@ function setFeedMode(on) {
   applyFeedMode(on);
   publish('cmd/feed_mode', on ? 'manual' : 'auto');
   setFeedRestore(false);   // un choix explicite remplace tout rétablissement en attente
-  showToast(on ? 'Chargement manuel — le poêle vous demandera les bûches'
-               : 'Chargement automatique rétabli');
+  showToast(on ? 'Mode semi-automatique — le poêle vous demandera les bûches'
+               : 'Mode automatique rétabli');
 }
 
 function applyFeedMode(on) {
@@ -2524,7 +2524,7 @@ function applySilence(payload, retained) {
   // Le firmware répond à chaque cmd/silence, y compris par un refus (on:false).
   if (silencePending) {
     if (silencePending.want && !silence.on && Date.now() < silencePending.expire)
-      showToast('Mode silencieux refusé — le poêle doit être en marche');
+      showToast('« Ne pas déranger » refusé — le poêle doit être en marche');
     silencePending = null;
   }
   const tog = document.getElementById('silence-toggle');
@@ -2554,8 +2554,8 @@ function setSilenceMode(on) {
   silence.on = on; silence.armed = false;   // optimiste jusqu'à la réponse du poêle
   renderSilence();
   publish('cmd/silence', on ? '1' : '0');
-  showToast(on ? 'Mode silencieux activé — plus de chargement, ventilateurs à 35 % jusqu\'à extinction du feu'
-               : 'Mode silencieux désactivé');
+  showToast(on ? '« Ne pas déranger » activé — plus de chargement, ventilateurs à 35 % jusqu\'à extinction du feu'
+               : '« Ne pas déranger » désactivé');
 }
 
 // ── Le mode silencieux suspend le chargement manuel ─────────────────────────
@@ -2637,9 +2637,9 @@ function syncFeedWithSilence() {
   // Le poêle a fait ce qu'on attendait : on le dit une fois.
   if (feedSync && want !== feedSync.want) {
     if (feedSync.want === 'auto' && stoveSilenceOn && !stoveFeedManual)
-      showToast('Chargement manuel suspendu pendant le mode silencieux');
+      showToast('Mode semi-automatique suspendu pendant « Ne pas déranger »');
     else if (feedSync.want === 'manual' && stoveFeedManual)
-      showToast('Chargement manuel rétabli — fin du mode silencieux');
+      showToast('Mode semi-automatique rétabli — fin de « Ne pas déranger »');
     feedSync = null;
   }
   if (!want || !stoveLive()) return;
@@ -3571,7 +3571,7 @@ function updateDailyReportStatus() {
   // bûches des cassettes, vides par définition dans ce mode. Le réglage est
   // conservé et reprend dès le retour en automatique.
   el.textContent = !dailyReport.enabled ? ''
-    : feedManual ? 'En pause pendant le chargement manuel'
+    : feedManual ? 'En pause en mode semi-automatique'
     : 'Rapport envoyé chaque jour à ' + dailyReport.time + ' via ntfy';
 }
 
